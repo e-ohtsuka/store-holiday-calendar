@@ -1,0 +1,14 @@
+store-holiday-calendar の文書・画面画像 差し替えセット（公開デモ版v1.13）
+
+1. このZIPを右クリックし「すべて展開」してください。
+2. GitHub Desktopで store-holiday-calendar を選択してください。
+3. Repository → Show in Explorer から公開版リポジトリを開いてください。
+4. 展開したREADME.md、機能紹介.html、操作ガイド.htmlを上書きしてください。
+5. docsフォルダー内のPNG 5ファイルを、リポジトリのdocsフォルダーに上書きしてください。
+6. 更新方法.txt はGitHubにコピーしなくて構いません。
+7. GitHub Desktopで変更内容を確認し、コミットしてPushしてください。
+8. GitHub Pagesの機能紹介・操作ガイドで各画像をクリックし、原寸表示を確認してください。
+
+※このセットにPythonソース・会社の実データ・フォントファイルは含みません。
+※画面画像はアップロードされたPNGをバイト単位で複製しています。文字やフォントの描き直しは行っていません。
+※GitHubの既存のdocs/PDF出力見本.pdf、docs/技術解説.mdはそのまま残します。
