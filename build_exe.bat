@@ -2,18 +2,25 @@
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
-  echo [ERROR] .venv\Scripts\python.exe was not found.
-  echo Open the project folder containing the existing virtual environment.
-  echo Install dependencies into that environment if needed.
-  pause
-  exit /b 1
+  echo Creating a Python virtual environment...
+  where py >nul 2>&1
+  if not errorlevel 1 (
+    py -3 -m venv .venv
+  ) else (
+    python -m venv .venv
+  )
+  if errorlevel 1 (
+    echo [ERROR] Python 3 is required on this build PC. The app users do not need Python.
+    pause
+    exit /b 1
+  )
 )
 ".venv\Scripts\python.exe" "build_windows.py"
 if errorlevel 1 (
   echo.
-  echo EXE build failed. Please copy the error details above.
+  echo [ERROR] Build or frozen-EXE PDF test failed. Do not distribute the ZIP.
 ) else (
   echo.
-  echo The output ZIP is in the dist folder.
+  echo [OK] The EXE and release ZIP are in the dist folder.
 )
 pause

@@ -1,4 +1,6 @@
-"""休業日カレンダー作成ツール v1.12 / Store Holiday Calendar.
+"""休業日カレンダー作成ツール v1.13 / Store Holiday Calendar.
+
+Windows 高DPI表示の改善版（v1.12のカレンダー描画・保存仕様を維持）。
 
 画面では完成デザインの1枚を編集し、A4横3列×2段の6枚をPDFに出力する。
 GUIはTkinter、PDF描画はPyMuPDF、画面表示用の画像処理はPillowを使用する。
@@ -736,8 +738,58 @@ def export_pdf(filename: str | Path, year: int, month: int,
             renderer.close()
 
 
+def enable_windows_dpi_awareness() -> bool:
+    """Tk root作成前に Windowsの「システムDPI認識」を有効化する。
+
+    既にEXEマニフェストでDPI認識済みの場合はWindowsが再設定を拒否する。
+    その場合は既存の認識設定を尊重する。Per-Monitor V2 はTk側の
+    DPI変更対応が別途必要になるため、ここでは使わない。
+    """
+    if sys.platform != 'win32':
+        return False
+    try:
+        import ctypes
+        try:
+            hr = ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except (OSError, AttributeError):
+            # Windows 8.1より前のAPI、または利用不可の環境向け。
+            return bool(ctypes.windll.user32.SetProcessDPIAware())
+        # 0: 変更成功。E_ACCESSDENIED: マニフェスト等で既に決定済み。
+        return hr in (0, -2147024891, 2147942405)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def window_dpi_factor(window) -> float:
+    """システムDPI対応後の物理ピクセル単位の画面サイズ用倍率。"""
+    if sys.platform != 'win32':
+        return 1.0
+    try:
+        return max(1.0, min(2.5, float(window.winfo_fpixels('1i')) / 96.0))
+    except (ValueError, TypeError, AttributeError):
+        return 1.0
+
+
+def set_dpi_aware_window_size(window, width: int, height: int,
+                               min_width: int, min_height: int,
+                               margin_width: int, margin_height: int) -> float:
+    """既存の96DPI設計寸法を高DPI環境の画素寸法へ変換して配置。"""
+    factor = window_dpi_factor(window)
+    screen_width = int(window.winfo_screenwidth())
+    screen_height = int(window.winfo_screenheight())
+    avail_width = max(320, screen_width - round(margin_width * factor))
+    avail_height = max(300, screen_height - round(margin_height * factor))
+    win_width = min(round(width * factor), avail_width)
+    win_height = min(round(height * factor), avail_height)
+    window.geometry(f'{win_width}x{win_height}')
+    window.minsize(min(round(min_width * factor), win_width),
+                   min(round(min_height * factor), win_height))
+    return factor
+
+
 def launch_app():
     """Windows向けTkinter UIを起動。PDF処理関数はGUIと分離してテスト可能。"""
+    enable_windows_dpi_awareness()  # 必ずtkinter import・Tk()より前に実行。
     import tkinter as tk
     from tkinter import colorchooser, filedialog, messagebox, ttk
     from PIL import Image, ImageTk
@@ -812,8 +864,10 @@ def launch_app():
         def __init__(self, master, variable, *, width=148):
             super().__init__(master, bg=UI['bg'])
             self.variable = variable
-            self.scale_width = width
-            self.trough = tk.Canvas(self, width=width, height=32,
+            self.ui_scale = window_dpi_factor(master)
+            self.scale_width = round(width * self.ui_scale)
+            self.trough = tk.Canvas(self, width=self.scale_width,
+                                    height=round(32 * self.ui_scale),
                                     bg=UI['bg'], highlightthickness=0,
                                     takefocus=1, cursor='hand2')
             self.trough.pack(side='left', fill='x', expand=True)
@@ -841,8 +895,9 @@ def launch_app():
         def _mouse(self, event):
             self.trough.focus_set()
             width = max(80, self.trough.winfo_width())
-            left, right = 13, width-13
-            self._set(round((event.x-left)/(right-left)*100))
+            margin = round(13 * self.ui_scale)
+            left, right = margin, width-margin
+            self._set(round((event.x-left)/max(1, right-left)*100))
 
         def _paint(self):
             c = self.trough
@@ -850,20 +905,24 @@ def launch_app():
                 return
             c.delete('all')
             width = max(80, c.winfo_width())
-            left, right, cy = 13, width-13, 16
+            u = self.ui_scale
+            left, right, cy = round(13*u), width-round(13*u), round(16*u)
             fraction = max(0, min(100, int(self.variable.get())))/100
             x = left+(right-left)*fraction
-            # 太めのトラックと進捗色。つまみは白＋青の二重輪郭と影で目立たせる。
-            c.create_line(left, cy, right, cy, fill=UI['track'], width=8,
+            # 高DPIでもつまみ・トラック・操作範囲の比率を維持する。
+            c.create_line(left, cy, right, cy, fill=UI['track'], width=round(8*u),
                           capstyle='round')
-            c.create_line(left, cy, x, cy, fill=UI['primary'], width=8,
+            c.create_line(left, cy, x, cy, fill=UI['primary'], width=round(8*u),
                           capstyle='round')
-            c.create_oval(x-10, cy-8, x+12, cy+13, fill='#A9BEDA', outline='')
-            c.create_oval(x-11, cy-11, x+11, cy+11, fill='#FFFFFF',
-                          outline=UI['primary'], width=2)
-            c.create_oval(x-3, cy-3, x+3, cy+3, fill=UI['primary'], outline='')
+            c.create_oval(x-10*u, cy-8*u, x+12*u, cy+13*u,
+                          fill='#A9BEDA', outline='')
+            c.create_oval(x-11*u, cy-11*u, x+11*u, cy+11*u,
+                          fill='#FFFFFF', outline=UI['primary'], width=round(2*u))
+            c.create_oval(x-3*u, cy-3*u, x+3*u, cy+3*u,
+                          fill=UI['primary'], outline='')
             if str(c.focus_get()) == str(c):
-                c.create_rectangle(1,1,width-1,31, outline='#85AFE8', dash=(2,2))
+                c.create_rectangle(1, 1, width-1, round(32*u)-1,
+                                   outline='#85AFE8', dash=(2, 2))
             self.value.configure(text=f'{int(self.variable.get())}%')
 
     class App:
@@ -871,11 +930,9 @@ def launch_app():
             self.win = tk.Tk()
             install_theme(self.win)
             self.win.title('休業日カレンダー作成ツール')
-            # Windowsの表示倍率150%でも画面下へはみ出しにくい初期サイズ。
-            screen_w, screen_h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-            self.win.geometry(f'{min(930, max(610, screen_w-90))}x'
-                              f'{min(790, max(480, screen_h-110))}')
-            self.win.minsize(590, 470)
+            # DPI認識後、フォントの大きさに合わせてウィンドウ外形も拡大。
+            self.dpi_factor = set_dpi_aware_window_size(
+                self.win, 930, 790, 590, 470, 90, 110)
             self.settings = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
             self.closed = load_json(CLOSURES_FILE, dict(DEFAULT_RESTS))
             now = dt.date.today()
@@ -1057,10 +1114,7 @@ def launch_app():
             top = tk.Toplevel(parent)
             install_theme(top)
             top.title('PDF出力の位置調整')
-            screen_w, screen_h = top.winfo_screenwidth(), top.winfo_screenheight()
-            top.geometry(f'{min(1240, max(770, screen_w-80))}x'
-                         f'{min(810, max(520, screen_h-100))}')
-            top.minsize(740, 480)
+            set_dpi_aware_window_size(top, 1240, 810, 740, 480, 80, 100)
             top.transient(parent)
             top.grab_set()
 
@@ -1085,11 +1139,11 @@ def launch_app():
             # One horizontal strip, with equal-width groups aligned to the three
             # columns of the PDF preview. Unlike Canvas window items, ordinary
             # Frame/grid controls remain correctly positioned at high DPI.
-            top_strip = ttk.Frame(content, height=75)
+            top_strip = ttk.Frame(content, height=round(75 * self.dpi_factor))
             top_strip.grid(row=0, column=0, sticky='ew', padx=(0, 10), pady=(0, 5))
             top_strip.grid_propagate(False)
             columns_bar = ttk.Frame(top_strip)
-            columns_bar.place(relx=.5, y=0, anchor='n', width=630)
+            columns_bar.place(relx=.5, y=0, anchor='n', width=round(630 * self.dpi_factor))
             for ci, title in enumerate(('左列（2枚）', '中央列（2枚）', '右列（2枚）')):
                 columns_bar.columnconfigure(ci, weight=1, uniform='columns')
                 group = ttk.Frame(columns_bar, padding=(2, 0))
@@ -1249,10 +1303,7 @@ def launch_app():
             install_theme(top)
             top.title('PDF出力プレビュー（A4横・6枚）')
             # プレビューも小型ディスプレイや高DPIに合わせて初期サイズを調整する。
-            screen_w, screen_h = top.winfo_screenwidth(), top.winfo_screenheight()
-            top.geometry(f'{min(1040, max(610, screen_w-90))}x'
-                         f'{min(740, max(440, screen_h-120))}')
-            top.minsize(580, 400)
+            set_dpi_aware_window_size(top, 1040, 740, 580, 400, 90, 120)
             top.transient(self.win)
             top.grab_set()
             page_area=ttk.Frame(top,padding=10)
@@ -1380,11 +1431,7 @@ def launch_app():
             top = tk.Toplevel(self.win)
             install_theme(top)
             top.title('設定 - 背景ロゴ・印刷')
-            screen_w, screen_h = top.winfo_screenwidth(), top.winfo_screenheight()
-            dialog_w = min(1030, max(660, screen_w - 90))
-            dialog_h = min(770, max(410, screen_h - 120))
-            top.geometry(f'{dialog_w}x{dialog_h}')
-            top.minsize(610, 370)
+            set_dpi_aware_window_size(top, 1030, 770, 610, 370, 90, 120)
             top.transient(self.win)
             top.grab_set()
             original = dict(self.settings)
@@ -1404,7 +1451,7 @@ def launch_app():
             panel.columnconfigure(1, weight=1)
             panel.rowconfigure(0, weight=1)
 
-            left_area = ttk.Frame(panel, width=380)
+            left_area = ttk.Frame(panel, width=round(380 * self.dpi_factor))
             left_area.grid(row=0, column=0, sticky='ns', padx=(0, 12))
             left_area.grid_propagate(False)
             left_area.columnconfigure(0, weight=1)
@@ -1412,7 +1459,7 @@ def launch_app():
 
             # Scrollbar付きCanvasの中に通常のFrameを配置する。スライダー等も入る。
             left_canvas = tk.Canvas(left_area, highlightthickness=0,
-                                    borderwidth=0, width=356, bg=UI['bg'])
+                                    borderwidth=0, width=round(356 * self.dpi_factor), bg=UI['bg'])
             left_canvas.grid(row=0, column=0, sticky='nsew')
             scroll = ttk.Scrollbar(left_area, orient='vertical', command=left_canvas.yview)
             scroll.grid(row=0, column=1, sticky='ns')
@@ -1711,10 +1758,11 @@ def main():
                            ('内蔵祝日データ', BUILTIN_HOLIDAYS)]:
             if not path.is_file():
                 raise FileNotFoundError(f'同梱素材が見つかりません: {name} / {path}')
-        print(f'実行形式: {"EXE" if FROZEN else "Python"}')
-        print(f'素材: {ASSETS}')
-        print(f'編集データ: {DATA}')
-        print(f'保存先フォールバック: {DATA_IS_FALLBACK}')
+        if sys.stdout is not None:
+            print(f'実行形式: {"EXE" if FROZEN else "Python"}')
+            print(f'素材: {ASSETS}')
+            print(f'編集データ: {DATA}')
+            print(f'保存先フォールバック: {DATA_IS_FALLBACK}')
         return
     if args.demo:
         settings = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
@@ -1722,7 +1770,8 @@ def main():
         year_month = f'{args.year:04d}-{args.month:02d}'
         export_pdf(args.output, args.year, args.month,
                    rests.get(year_month, []), settings)
-        print(f'PDF出力: {args.output}')
+        if sys.stdout is not None:
+            print(f'PDF出力: {args.output}')
     else:
         launch_app()
 
